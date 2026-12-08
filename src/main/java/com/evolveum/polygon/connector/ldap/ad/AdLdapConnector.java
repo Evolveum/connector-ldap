@@ -247,10 +247,18 @@ public class AdLdapConnector extends AbstractLdapConnector<AdLdapConfiguration> 
 
         Set<Attribute> newCreateAttributes = new HashSet<Attribute>(createAttributes);
 
+        // Explicitly provided raw userAccountControl value (e.g. 4128 for a computer account) is used as the base
+        // value. Otherwise ADS_UF_NORMAL_ACCOUNT would be added as a second userAccountControl attribute
+        // and it would overwrite the explicit value.
+        Integer explicitUserAccountControl = null;
+
         for (Attribute createAttr : createAttributes) {
             // collect deltas affecting uac. Will be processed below
             String createAttrName = createAttr.getName();
-            if (createAttrName.equals(OperationalAttributes.ENABLE_NAME)
+            if (createAttrName.equalsIgnoreCase(AdConstants.ATTRIBUTE_USER_ACCOUNT_CONTROL_NAME)) {
+                newCreateAttributes.remove(createAttr);
+                explicitUserAccountControl = toUserAccountControlValue(createAttr);
+            } else if (createAttrName.equals(OperationalAttributes.ENABLE_NAME)
                     || AdConstants.UAC.forName(createAttrName) != null) {
                 // it's possible that another prepare function already added the attribute
                 newCreateAttributes.remove(createAttr);
@@ -291,9 +299,11 @@ public class AdLdapConnector extends AbstractLdapConnector<AdLdapConfiguration> 
             }
         }
         // no uac attributes affected? we cannot return, we have to set at least
-        // AdConstants.UAC.ADS_UF_NORMAL_ACCOUNT
+        // AdConstants.UAC.ADS_UF_NORMAL_ACCOUNT (unless an explicit userAccountControl value was provided)
 
-        Integer userAccountControl = AdConstants.UAC.ADS_UF_NORMAL_ACCOUNT.getBit();
+        Integer userAccountControl = explicitUserAccountControl != null
+                ? explicitUserAccountControl
+                : AdConstants.UAC.ADS_UF_NORMAL_ACCOUNT.getBit();
 
         // if bit is not set: add it
         for (AdConstants.UAC uac : uacAddSet) {
@@ -313,6 +323,27 @@ public class AdLdapConnector extends AbstractLdapConnector<AdLdapConfiguration> 
         newCreateAttributes.add(uacAttr);
 
         return newCreateAttributes;
+    }
+
+    private Integer toUserAccountControlValue(Attribute attribute) {
+        List<Object> values = attribute.getValue();
+        if (values == null || values.isEmpty() || values.get(0) == null) {
+            return null;
+        }
+        if (values.size() > 1) {
+            throw new InvalidAttributeValueException(
+                    "Attribute " + attribute.getName() + " must have a single value, but it has " + values.size());
+        }
+        Object value = values.get(0);
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        try {
+            return Integer.valueOf(value.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new InvalidAttributeValueException(
+                    "Attribute " + attribute.getName() + " has a non-integer value: " + value, e);
+        }
     }
 
     @Override
