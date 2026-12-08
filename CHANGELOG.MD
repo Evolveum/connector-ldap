@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed creation of Active Directory objects of classes derived from `user`, such as `computer`, when an explicit `userAccountControl` value is provided and `rawUserAccountControlAttribute` is disabled. The explicit value is now used as the base for UAC flag and `__ENABLE__` processing instead of being replaced by `ADS_UF_NORMAL_ACCOUNT` (512), which made AD reject computer accounts with `PASSWORD_RESTRICTION`.
+
 ## [4.0.0]
 
 ### Security
